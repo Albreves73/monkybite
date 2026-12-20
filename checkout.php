@@ -58,9 +58,23 @@ $password = $_GET["password"] ?? "";
     .wallet-buttons {
       margin-bottom: 20px;
     }
+
     .wallet-buttons > div {
-      margin-bottom: 10px;
-    }
+  margin-bottom: 10px;
+}
+
+#apple-pay-button {
+  -webkit-appearance: -apple-pay-button;
+  -apple-pay-button-type: buy;
+  -apple-pay-button-style: black;
+  width: 100%;
+  height: 48px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  display: none;
+}
+    
     .divider {
       text-align: center;
       margin: 15px 0;
@@ -204,7 +218,6 @@ async function startSquare() {
 
     const appleButton = document.getElementById("apple-pay-button");
 
-    appleButton.innerHTML = "Apple Pay";
     appleButton.style.display = "block";
 
     appleButton.onclick = async function() {
@@ -278,6 +291,7 @@ async function startSquare() {
 
 </body>
 </html>
+
 
 
 
