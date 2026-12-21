@@ -27,27 +27,26 @@ return [
     // ============================================
     // PLANOS, QUOTAS E GRUPOS
     // ============================================
+"plans" => [
 
-    "plans" => [
+    "free" => [
+        "quota" => "5 GB",
+        "group" => "Free"
+    ],
 
-        "free" => [
-            "quota" => "5 GB",
-            "group" => "free"
-        ],
+    "starter" => [
+        "quota" => "1 TB",
+        "group" => "Starter"
+    ],
 
-        "starter" => [
-            "quota" => "1 TB",
-            "group" => "starter"
-        ],
+    "pro" => [
+        "quota" => "2 TB",
+        "group" => "Pro"
+    ],
 
-        "pro" => [
-            "quota" => "2 TB",
-            "group" => "pro"
-        ],
-
-        "enterprise" => [
-            "quota" => "5 TB",
-            "group" => "enterprise"
-        ]
+    "enterprise" => [
+        "quota" => "5 TB",
+        "group" => "Enterprise"
     ]
+]
 ];
