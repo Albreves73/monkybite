@@ -1,4 +1,3 @@
-```php
 <?php
 session_start();
 
@@ -8,8 +7,8 @@ if (!isset($_SESSION["pending_user"])) {
 
 $user = $_SESSION["pending_user"];
 
-$name     = $user["name"] ?? "";
-$email    = $user["email"] ?? "";
+$name     = trim($user["name"] ?? "");
+$email    = trim($user["email"] ?? "");
 $password = $user["password"] ?? "";
 $plan     = $user["plan"] ?? "";
 
@@ -31,7 +30,8 @@ function ocsRequest($url, $method, $adminUser, $adminPass, $fields = []) {
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HTTPHEADER     => [
             "OCS-APIRequest: true",
-            "Accept: application/json"
+            "Accept: application/json",
+            "Content-Type: application/x-www-form-urlencoded"
         ],
         CURLOPT_TIMEOUT        => 30
     ];
@@ -52,7 +52,9 @@ function ocsRequest($url, $method, $adminUser, $adminPass, $fields = []) {
     if ($response === false || $curlError) {
         return [
             "success" => false,
-            "message" => "Connection error with Nextcloud."
+            "statusCode" => 0,
+            "message" => "Connection error with Nextcloud.",
+            "data" => []
         ];
     }
 
@@ -61,20 +63,23 @@ function ocsRequest($url, $method, $adminUser, $adminPass, $fields = []) {
     if (
         $httpCode < 200 ||
         $httpCode >= 300 ||
-        !isset($data["ocs"]["meta"]["statuscode"]) ||
-        (int)$data["ocs"]["meta"]["statuscode"] !== 100
+        !isset($data["ocs"]["meta"]["statuscode"])
     ) {
-        $message = $data["ocs"]["meta"]["message"] ?? "Nextcloud rejected the request.";
-
         return [
             "success" => false,
-            "message" => $message
+            "statusCode" => 0,
+            "message" => "Invalid response from Nextcloud.",
+            "data" => []
         ];
     }
 
+    $statusCode = (int)$data["ocs"]["meta"]["statuscode"];
+
     return [
-        "success" => true,
-        "message" => "OK"
+        "success" => $statusCode === 100,
+        "statusCode" => $statusCode,
+        "message" => $data["ocs"]["meta"]["message"] ?? "OK",
+        "data" => $data["ocs"]["data"] ?? []
     ];
 }
 
@@ -93,7 +98,10 @@ function setNextcloudQuota($email, $quota) {
         $quota
     ];
 
-    $escapedCommand = implode(" ", array_map("escapeshellarg", $command));
+    $escapedCommand = implode(
+        " ",
+        array_map("escapeshellarg", $command)
+    );
 
     exec($escapedCommand . " 2>&1", $output, $returnCode);
 
@@ -113,7 +121,10 @@ function setNextcloudQuota($email, $quota) {
         "quota"
     ];
 
-    $escapedCheck = implode(" ", array_map("escapeshellarg", $checkCommand));
+    $escapedCheck = implode(
+        " ",
+        array_map("escapeshellarg", $checkCommand)
+    );
 
     exec($escapedCheck . " 2>&1", $checkOutput, $checkCode);
 
@@ -132,11 +143,14 @@ function setNextcloudQuota($email, $quota) {
     ];
 }
 
-// Validate user and plan
+
+// ============================================
+// VALIDATE USER AND PLAN
+// ============================================
+
 if (
     empty($name) ||
     empty($email) ||
-    empty($password) ||
     !isset($config["plans"][$plan])
 ) {
 
@@ -151,58 +165,113 @@ if (
 
     $encodedEmail = rawurlencode($email);
 
-    // STEP 1: Create user
-    $createUser = ocsRequest(
-        $NEXTCLOUD_BASE_URL . "/ocs/v1.php/cloud/users",
-        "POST",
+    $userUrl = $NEXTCLOUD_BASE_URL .
+        "/ocs/v1.php/cloud/users/" . $encodedEmail;
+
+
+    // ============================================
+    // STEP 1: CHECK IF USER ALREADY EXISTS
+    // ============================================
+
+    $existingUser = ocsRequest(
+        $userUrl,
+        "GET",
         $ADMIN_USER,
-        $ADMIN_PASS,
-        [
-            "userid" => $email,
-            "password" => $password,
-            "displayName" => $name
-        ]
+        $ADMIN_PASS
     );
 
-    if (!$createUser["success"]) {
+    if ($existingUser["success"]) {
 
-        $errorMessage = "Could not create your cloud account: " .
-                        $createUser["message"];
+        // Account already exists.
+        // Do not change the existing password.
 
-    } else {
+        $userGroups = $existingUser["data"]["groups"] ?? [];
 
-        // STEP 2: Add user to subscription group
-        $addGroup = ocsRequest(
-            $NEXTCLOUD_BASE_URL . "/ocs/v1.php/cloud/users/" .
-            $encodedEmail . "/groups",
-            "POST",
-            $ADMIN_USER,
-            $ADMIN_PASS,
-            [
-                "groupid" => $group
-            ]
-        );
+    } elseif ($existingUser["statusCode"] === 101) {
 
-        if (!$addGroup["success"]) {
+        // Account does not exist. Create it.
 
-            $errorMessage = "Your account was created, but the subscription group could not be assigned: " .
-                            $addGroup["message"];
+        if (empty($password)) {
+
+            $errorMessage = "A password is required to create your cloud account.";
 
         } else {
 
-            // STEP 3: Apply and verify storage quota using OCC
-            $setQuota = setNextcloudQuota($email, $quota);
+            $createUser = ocsRequest(
+                $NEXTCLOUD_BASE_URL . "/ocs/v1.php/cloud/users",
+                "POST",
+                $ADMIN_USER,
+                $ADMIN_PASS,
+                [
+                    "userid" => $email,
+                    "password" => $password,
+                    "displayName" => $name
+                ]
+            );
 
-            if (!$setQuota["success"]) {
+            if (!$createUser["success"]) {
 
-                $errorMessage = "Your account and subscription group were created, but the storage quota could not be applied: " .
-                                $setQuota["message"];
+                $errorMessage = "Could not create your cloud account: " .
+                                $createUser["message"];
 
             } else {
 
-                $success = true;
-                unset($_SESSION["pending_user"]);
+                $userGroups = [];
             }
+        }
+
+    } else {
+
+        $errorMessage = "Could not verify your Nextcloud account: " .
+                        $existingUser["message"];
+    }
+
+
+    // ============================================
+    // STEP 2: ASSIGN SUBSCRIPTION GROUP
+    // ============================================
+
+    if ($errorMessage === "") {
+
+        if (!in_array($group, $userGroups, true)) {
+
+            $addGroup = ocsRequest(
+                $userUrl . "/groups",
+                "POST",
+                $ADMIN_USER,
+                $ADMIN_PASS,
+                [
+                    "groupid" => $group
+                ]
+            );
+
+            if (!$addGroup["success"]) {
+
+                $errorMessage = "Your account exists, but the subscription group could not be assigned: " .
+                                $addGroup["message"];
+            }
+        }
+    }
+
+
+    // ============================================
+    // STEP 3: APPLY AND VERIFY STORAGE QUOTA
+    // ============================================
+
+    if ($errorMessage === "") {
+
+        $setQuota = setNextcloudQuota($email, $quota);
+
+        if (!$setQuota["success"]) {
+
+            $errorMessage = "Your account and subscription group are ready, but the storage quota could not be applied: " .
+                            $setQuota["message"];
+
+        } else {
+
+            $success = true;
+
+            unset($_SESSION["pending_user"]);
         }
     }
 }
@@ -251,7 +320,7 @@ if (
 <?php if ($success): ?>
 
   <h2>Payment Successful!</h2>
-  <p>Your MonkyBite account has been created successfully.</p>
+  <p>Your MonkyBite account has been created or verified successfully.</p>
   <p>Your subscription plan and storage quota have been activated.</p>
 
   <a href="https://cloud.monkybite.com" class="email-login">
@@ -261,7 +330,7 @@ if (
 <?php else: ?>
 
   <h2>Account Setup Incomplete</h2>
-  <p><?php echo htmlspecialchars($errorMessage); ?></p>
+  <p><?php echo htmlspecialchars($errorMessage, ENT_QUOTES, "UTF-8"); ?></p>
   <p>Please contact MonkyBite support for assistance.</p>
 
 <?php endif; ?>
@@ -283,4 +352,3 @@ hamburgerBtn.addEventListener("click", () => {
 
 </body>
 </html>
-```
