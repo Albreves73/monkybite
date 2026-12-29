@@ -13,7 +13,7 @@ $email    = $user["email"] ?? "";
 $password = $user["password"] ?? "";
 $plan     = $user["plan"] ?? "";
 
-$config = include "config.php";
+$config = include __DIR__ . "/config.php";
 
 $NEXTCLOUD_BASE_URL = rtrim($config["nextcloud_host"], "/");
 $ADMIN_USER = $config["admin_user"];
@@ -38,9 +38,6 @@ function ocsRequest($url, $method, $adminUser, $adminPass, $fields = []) {
 
     if ($method === "POST") {
         $options[CURLOPT_POST] = true;
-        $options[CURLOPT_POSTFIELDS] = $fields;
-    } elseif ($method === "PUT") {
-        $options[CURLOPT_CUSTOMREQUEST] = "PUT";
         $options[CURLOPT_POSTFIELDS] = http_build_query($fields);
     }
 
@@ -61,15 +58,71 @@ function ocsRequest($url, $method, $adminUser, $adminPass, $fields = []) {
 
     $data = json_decode($response, true);
 
-    if ($httpCode < 200 || $httpCode >= 300 ||
+    if (
+        $httpCode < 200 ||
+        $httpCode >= 300 ||
         !isset($data["ocs"]["meta"]["statuscode"]) ||
-        (int)$data["ocs"]["meta"]["statuscode"] !== 100) {
-
+        (int)$data["ocs"]["meta"]["statuscode"] !== 100
+    ) {
         $message = $data["ocs"]["meta"]["message"] ?? "Nextcloud rejected the request.";
 
         return [
             "success" => false,
             "message" => $message
+        ];
+    }
+
+    return [
+        "success" => true,
+        "message" => "OK"
+    ];
+}
+
+function setNextcloudQuota($email, $quota) {
+
+    $phpBinary = "/usr/bin/php8.3";
+    $occFile = "/var/www/monkybite-cloud/occ";
+
+    $command = [
+        $phpBinary,
+        $occFile,
+        "user:setting",
+        $email,
+        "files",
+        "quota",
+        $quota
+    ];
+
+    $escapedCommand = implode(" ", array_map("escapeshellarg", $command));
+
+    exec($escapedCommand . " 2>&1", $output, $returnCode);
+
+    if ($returnCode !== 0) {
+        return [
+            "success" => false,
+            "message" => "Could not apply storage quota."
+        ];
+    }
+
+    $checkCommand = [
+        $phpBinary,
+        $occFile,
+        "user:setting",
+        $email,
+        "files",
+        "quota"
+    ];
+
+    $escapedCheck = implode(" ", array_map("escapeshellarg", $checkCommand));
+
+    exec($escapedCheck . " 2>&1", $checkOutput, $checkCode);
+
+    $actualQuota = trim(implode("\n", $checkOutput));
+
+    if ($checkCode !== 0 || $actualQuota !== $quota) {
+        return [
+            "success" => false,
+            "message" => "Storage quota verification failed."
         ];
     }
 
@@ -86,7 +139,9 @@ if (
     empty($password) ||
     !isset($config["plans"][$plan])
 ) {
+
     $errorMessage = "Invalid user or subscription information.";
+
 } else {
 
     $planConfig = $config["plans"][$plan];
@@ -135,21 +190,12 @@ if (
 
         } else {
 
-            // STEP 3: Apply storage quota
-            $setQuota = ocsRequest(
-                $NEXTCLOUD_BASE_URL . "/ocs/v1.php/cloud/users/" .
-                $encodedEmail . "/quota",
-                "PUT",
-                $ADMIN_USER,
-                $ADMIN_PASS,
-                [
-                    "quota" => $quota
-                ]
-            );
+            // STEP 3: Apply and verify storage quota using OCC
+            $setQuota = setNextcloudQuota($email, $quota);
 
             if (!$setQuota["success"]) {
 
-                $errorMessage = "Your account was created, but the storage quota could not be applied: " .
+                $errorMessage = "Your account and subscription group were created, but the storage quota could not be applied: " .
                                 $setQuota["message"];
 
             } else {
