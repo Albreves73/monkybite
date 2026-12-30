@@ -319,13 +319,38 @@ if (
 
 <?php if ($success): ?>
 
-  <h2>Payment Successful!</h2>
-  <p>Your MonkyBite account has been created or verified successfully.</p>
-  <p>Your subscription plan and storage quota have been activated.</p>
+  <?php if ($plan === "free"): ?>
+
+    <h2>Account Created Successfully!</h2>
+
+    <p>Your MonkyBite account has been created successfully.</p>
+
+    <p>Your Free plan with 5 GB of cloud storage is now active.</p>
+
+    <p>You will be redirected to your cloud in 5 seconds...</p>
+
+  <?php else: ?>
+
+    <h2>Payment Successful!</h2>
+
+    <p>Your MonkyBite account has been created or verified successfully.</p>
+
+    <p>Your subscription plan and storage quota have been activated.</p>
+
+    <p>You will be redirected to your cloud in 5 seconds...</p>
+
+  <?php endif; ?>
 
   <a href="https://cloud.monkybite.com" class="email-login">
     Go to your Cloud
   </a>
+
+  <script>
+    setTimeout(function() {
+        window.location.href = "https://cloud.monkybite.com";
+    }, 5000);
+  </script>
+
 
 <?php else: ?>
 
