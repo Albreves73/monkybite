@@ -315,7 +315,7 @@ if (
   <a href="index.html" class="go-back">Home</a>
 </div>
 
-<div class="login-container">
+<div class="login-container" style="text-align: center;">
 
 <?php if ($success): ?>
 
