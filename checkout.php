@@ -25,7 +25,7 @@ $name = trim($firstName . " " . $lastName);
 // VALIDAR DADOS
 // =======================================
 
-$allowedPlans = ["starter", "pro", "enterprise"];
+$allowedPlans = ["free", "starter", "pro", "enterprise"];
 
 if (!in_array($plan, $allowedPlans, true)) {
     die("Invalid subscription plan.");
@@ -44,17 +44,37 @@ if ($password === "" || $password !== $confirmPassword) {
 }
 
 // =======================================
-// SALVAR DADOS NA SESSÃO
+// PREPARAR DADOS DO USUÁRIO
 // =======================================
 
 session_regenerate_id(true);
 
-$_SESSION["checkout_user"] = [
+$checkoutUser = [
     "name" => $name,
     "email" => $email,
     "password" => $password,
     "plan" => $plan
 ];
+
+// =======================================
+// PLANO FREE - SEM PAGAMENTO
+// =======================================
+
+if ($plan === "free") {
+
+    $_SESSION["pending_user"] = $checkoutUser;
+
+    unset($_SESSION["checkout_user"]);
+
+    header("Location: payment-success.php");
+    exit;
+}
+
+// =======================================
+// PLANOS PAGOS - SQUARE
+// =======================================
+
+$_SESSION["checkout_user"] = $checkoutUser;
 
 // =======================================
 // DADOS DO SQUARE
@@ -64,6 +84,7 @@ $applicationId = $config["square_application_id"];
 $locationId = $config["square_location_id"];
 
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
 
