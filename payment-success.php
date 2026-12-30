@@ -187,7 +187,7 @@ if (
 
         $userGroups = $existingUser["data"]["groups"] ?? [];
 
-    } elseif ($existingUser["statusCode"] === 101) {
+    } elseif (in_array($existingUser["statusCode"], [101, 404], true)) {
 
         // Account does not exist. Create it.
 
